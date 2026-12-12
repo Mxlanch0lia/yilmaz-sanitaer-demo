@@ -1,491 +1,502 @@
-/* Yilmaz Sanitär & Heizung – language switch + lazy n8n chat loader */
+/* Yilmaz Sanitär · v4 · status pill, estimator, zone map, FAQ, DE/EN, lazy n8n chat */
 (function () {
   "use strict";
 
-  var STORAGE_KEY = "yilmaz-lang";
+  /* ================= facts (single source for all arithmetic) ================= */
 
-  var I18N = {
+  var PRICE = { pipe: 89, tap: 79, wc: 69 };
+  var TRAVEL = 29;        // Anfahrt Hamburg-Süd
+  var TRAVEL_REST = 20;   // Zuschlag übriges Hamburg
+  var NIGHT_RATE = 0.5;   // Notdienst-Zuschlag nachts/Wochenende, here applied to the service price only
+
+  function estimate(svc, zone, time) {
+    var base = PRICE[svc];
+    var far = zone === "rest" ? TRAVEL_REST : 0;
+    var night = time === "night" ? base * NIGHT_RATE : 0;
+    return { base: base, travel: TRAVEL, far: far, night: night, total: base + TRAVEL + far + night };
+  }
+
+  /* Opening hours in Europe/Berlin: Mo–Fr 7–18, Sa 8–13. Otherwise only the 24/7 emergency line. */
+  function berlinParts(date) {
+    var parts = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Europe/Berlin", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+    }).formatToParts(date);
+    var o = {};
+    parts.forEach(function (p) { o[p.type] = p.value; });
+    return { day: o.weekday, minutes: (parseInt(o.hour, 10) % 24) * 60 + parseInt(o.minute, 10) };
+  }
+
+  function openStatus(date) {
+    var p = berlinParts(date);
+    if (p.day === "Sat") {
+      return p.minutes >= 480 && p.minutes < 780 ? { open: true, until: 13 } : { open: false };
+    }
+    if (p.day === "Sun") return { open: false };
+    return p.minutes >= 420 && p.minutes < 1080 ? { open: true, until: 18 } : { open: false };
+  }
+
+  if (typeof document === "undefined") {
+    if (typeof module !== "undefined") module.exports = { estimate: estimate, openStatus: openStatus };
+    return;
+  }
+
+  /* ================= i18n ================= */
+
+  var STORAGE_KEY = "yilmaz-lang";
+  var TEL = '<a href="tel:+4940000000">+49 40 000000</a>';
+
+  var EN = {
+    "doc.title": "Plumber / emergency plumbing in Hamburg-Wilhelmsburg | Yilmaz Sanitär",
+    "doc.desc": "Plumber and 24/7 emergency plumbing service in Hamburg-Wilhelmsburg: Mehmet Yilmaz, plumbing and heating installer. Drain cleaning from €89, serving Wilhelmsburg, Veddel, Harburg, Hamm and Rothenburgsort.",
+    "skip": "Skip to content",
+    "brand.aria": "Yilmaz Sanitär – home",
+    "nav.aria": "Main navigation",
+    "lang.aria": "Choose language",
+    "nav.1": "Services", "nav.2": "Service area", "nav.3": "Prices", "nav.5": "Questions", "nav.6": "Contact",
+    "hero.h1": "Plumber in Wilhelmsburg. <span>On call 24/7.</span>",
+    "hero.lead": "Mehmet Yilmaz, plumbing and heating installer in Hamburg-Wilhelmsburg, 15 years in the trade. Drain cleaning, taps, toilet cisterns – and on call around the clock for burst pipes, water damage and blocked toilets.",
+    "cta.call": "Call now",
+    "est.title": "Roughly what will it cost?", "est.badge": "Non-binding estimate",
+    "est.l1": "What needs doing?", "est.l2": "Where?", "est.l3": "When?",
+    "svc.pipe": "Drain cleaning", "svc.tap": "Tap replacement", "svc.wc": "Toilet cistern repair",
+    "p.89": "from €89", "p.79": "from €79", "p.69": "from €69", "ab": "from",
+    "est.core": "Core area", "est.rest": "Rest of Hamburg",
+    "est.day": "Regular", "est.night": "Night / weekend",
+    "est.sum": "Roughly, in total",
+    "est.note": "How it adds up: job + €29 call-out (rest of Hamburg + €20). The 50% night and weekend surcharge is applied to the job price only here. Not a fixed price – exact prices after an on-site look.",
+    "fact.1v": "15 years", "fact.1l": "Experience",
+    "fact.2v": "<i>Mon–Fri 7am–6pm</i> · <i>Sat 8am–1pm</i>", "fact.2l": "Regular hours",
+    "fact.3l": "Emergency line",
+    "fact.4v": "€29", "fact.4l": "Call-out, south Hamburg",
+    "s1.tag": "Services",
+    "s1.h": "Three repairs with a starting price. <span>Three emergencies, any hour.</span>",
+    "s1.figalt": "Drawing: a washbasin with a blocked drain pipe",
+    "kind.rep": "Repair", "kind.sos": "Emergency",
+    "s1.c1": "Clearing blocked drains and pipes.",
+    "s1.c2": "The old tap is replaced with a new one.",
+    "s1.c3": "Repairs to the toilet cistern.",
+    "s1.c4": "Shut the main valve and call right away.",
+    "s1.c5": "Emergency service around the clock.",
+    "s1.c6": "Emergency service around the clock.",
+    "s1.calc": "See the rough price", "s1.callnow": "Call right away",
+    "n.1": "Burst pipe", "n.2": "Water damage", "n.3": "Blocked toilet",
+    "sos.tag": "Emergency service around the clock",
+    "sos.h": "Shut the main valve and call right away.",
+    "sos.meta": "Night and weekend surcharge: + 50%",
+    "s2.tag": "Service area",
+    "s2.h": "Five districts around the Elbe island. <span>The rest of Hamburg for €20 extra.</span>",
+    "s2.hint": "Pick a district – the map shows where it is and what the call-out costs.",
+    "s2.rest": "Rest of Hamburg",
+    "map.t": "Schematic map of the service area",
+    "map.d": "Hamm and Rothenburgsort lie north of the Norderelbe, Wilhelmsburg and Veddel on the Elbe island between Norderelbe and Süderelbe, Harburg south of the Süderelbe. Elsewhere in Hamburg a €20 travel surcharge applies.",
+    "map.rest2": "+ €20 call-out", "map.port": "Port",
+    "zc.loc": "Where", "zc.travel": "Call-out",
+    "map.cap": "Schematic drawing, not to scale.",
+    "s3.tag": "Starting prices",
+    "s3.h": "The whole price list. <span>Seven lines.</span>",
+    "s3.board": "Price list",
+    "s3.note": "All figures are starting prices. Exact prices after an on-site look.",
+    "pr.1": "Call-out, south Hamburg", "pr.2": "Hourly rate",
+    "pr.6": "Emergency surcharge, night / weekend", "pr.7": "Travel surcharge, rest of Hamburg",
+    "s4.tag": "Reviews",
+    "s4.h": "Room for three customer reviews. <span>Until then: samples.</span>",
+    "s4.ex": "Sample",
+    "s4.q1": "“Called in the evening and was told straight away what it starts at. The drain runs again.”",
+    "s4.q2": "“The tap has stopped dripping. The price was agreed beforehand.”",
+    "s4.q3": "“Saturday night, bathroom under water. He picked up the phone.”",
+    "s4.note": "These three texts are placeholders and were not written by real customers. Real reviews follow once approved.",
+    "s5.tag": "Common questions",
+    "s5.side": "Your question isn't here? Call, or send a WhatsApp message.",
+    "s5.h": "Five questions <span>that come up on every call.</span>",
+    "f.q1": "How much is drain cleaning?",
+    "f.a1": "From €89, plus the call-out: €29 in south Hamburg. The final figure depends on the pipe – exact prices after an on-site look.",
+    "f.q2": "Do you come out to Altona?",
+    "f.a2": "Yes. Altona is outside the core area, so a €20 travel surcharge is added. That goes for all of Hamburg outside Wilhelmsburg, Veddel, Harburg, Hamm and Rothenburgsort.",
+    "f.q3": "Water is leaking at my place – what now?",
+    "f.a3": "Shut the main valve and call right away: " + TEL + ". The emergency line is open around the clock.",
+    "f.q4": "Do you work Saturdays?",
+    "f.a4": "Yes, Saturdays from 8 am to 1 pm, Monday to Friday from 7 am to 6 pm. For burst pipes, water damage and blocked toilets the emergency line is open around the clock.",
+    "f.q5": "How much is an emergency call at night?",
+    "f.a5": "At night and at weekends a 50% surcharge is added. There is no fixed amount up front – exact prices after an on-site look. In an emergency, just call: " + TEL + ".",
+    "s6.tag": "Contact",
+    "s6.h": "The phone is the fastest way.",
+    "s6.telaria": "Call now: +49 40 000000",
+    "s6.wa": "Send a message", "s6.mail": "Email", "s6.hours": "Hours",
+    "s6.h1": "Mon–Fri", "s6.h1v": "7 am – 6 pm", "s6.h2": "Sat", "s6.h2v": "8 am – 1 pm",
+    "s6.who": "Business",
+    "s6.whov": "Mehmet Yilmaz<br>Plumbing and heating installer<br>Hamburg-Wilhelmsburg",
+    "ft.aria": "Legal", "ft.imp": "Legal notice", "ft.ds": "Privacy",
+    "ft.demo": "Demo project, fictional client",
+    "dock.aria": "Quick contact"
+  };
+
+  /* strings rendered by script, both languages */
+  var T = {
     de: {
-      "a11y.skip": "Zum Inhalt springen",
-      "brand.aria": "Yilmaz Sanitär & Heizung – Startseite",
-      "brand.sub": "Mehmet Yilmaz · Hamburg-Wilhelmsburg",
-      "nav.aria": "Hauptnavigation",
-      "lang.aria": "Sprache wählen",
-      "nav.services": "Leistungen",
-      "nav.area": "Einsatzgebiet",
-      "nav.prices": "Preise",
-      "nav.reviews": "Bewertungen",
-      "nav.faq": "FAQ",
-      "nav.contact": "Kontakt",
-      "cta.call": "Jetzt anrufen",
-      "cta.whatsapp": "WhatsApp",
-      "hero.badge": "Sanitär- & Heizungsinstallateur · 15 Jahre Erfahrung",
-      "hero.h1a": "Klempner in Wilhelmsburg.",
-      "hero.h1b": "Notdienst 24/7.",
-      "hero.lead": "Mehmet Yilmaz ist Ihr Sanitär- und Heizungsinstallateur für Wilhelmsburg, Veddel, Harburg, Hamm und Rothenburgsort. Rohrreinigung, Wasserhahn, WC-Spülkasten – und im Notdienst rund um die Uhr erreichbar.",
-      "hero.hours": "Mo–Fr 7–18 Uhr · Sa 8–13 Uhr · Notdienst 24/7",
-      "hero.stat1Label": "Erfahrung",
-      "hero.stat1": "15 Jahre",
-      "hero.stat2Label": "Einsatzgebiet",
-      "hero.stat2": "Hamburger Süden",
-      "hero.stat3Label": "Notdienst",
-      "hero.stat3": "24/7",
-      "hero.emergencyTitle": "Notfall? Wasser läuft aus?",
-      "hero.emergencyText": "Rohrbruch, Wasserschaden oder verstopfte Toilette: Rufen Sie sofort an. Wir sind 24/7 erreichbar – auch nachts und am Wochenende.",
-      "hero.emergencyCta": "24/7 Notdienst anrufen",
-      "hero.emergencyNote": "Notdienst-Zuschlag nachts/Wochenende: +50 %",
-      "services.eyebrow": "Leistungen",
-      "services.title": "Handwerk, das sitzt.",
-      "services.lead": "Vom tropfenden Hahn bis zum Rohrbruch: Ich kümmere mich um die Sanitär- und Heizungsthemen in Ihrem Zuhause – sauber, nachvollziehbar und ohne Überraschungen.",
-      "svc1.title": "Rohrreinigung",
-      "svc1.text": "Verstopfte Abflüsse in Küche, Bad oder Dusche? Ich reinige die Leitung und schaue, ob mehr dahintersteckt.",
-      "svc1.priceLabel": "Rohrreinigung",
-      "svc1.price": "ab 89 €",
-      "svc2.title": "Wasserhahn tauschen",
-      "svc2.text": "Tropfender oder schwergängiger Hahn? Ich tausche ihn aus und prüfe die Anschlüsse auf Dichtheit.",
-      "svc2.priceLabel": "Wasserhahn tauschen",
-      "svc2.price": "ab 79 €",
-      "svc3.title": "WC-Spülkasten Reparatur",
-      "svc3.text": "Spült nicht mehr richtig oder läuft ständig? Ich repariere den Spülkasten und stelle die Spülmenge wieder ein.",
-      "svc3.priceLabel": "WC-Spülkasten Reparatur",
-      "svc3.price": "ab 69 €",
-      "svc4.title": "Notdienst 24/7",
-      "svc4.text": "Rohrbruch, Wasserschaden oder verstopfte Toilette: Ich bin rund um die Uhr erreichbar – auch nachts und am Wochenende.",
-      "svc4.priceLabel": "Notdienst-Zuschlag",
-      "svc4.price": "+50 %",
-      "svc5.title": "Sanitär-Montage",
-      "svc5.text": "Neue Armaturen, Waschbecken oder Bad-Teile? Ich montiere sie passend und prüfe die Anschlüsse.",
-      "svc5.priceLabel": "Arbeitsstunde",
-      "svc5.price": "ab 65 €",
-      "svc6.title": "Heizung & Warmwasser",
-      "svc6.text": "Heizung oder Warmwasser macht Probleme? Ich schaue mir die Anlage an und sage Ihnen, was zu tun ist.",
-      "svc6.priceLabel": "Arbeitsstunde",
-      "svc6.price": "ab 65 €",
-      "services.note": "Alle genannten Preise sind „ab“-Preise. Genaue Preise nach Besichtigung.",
-      "area.eyebrow": "Einsatzgebiet",
-      "area.title": "Zuhause im Hamburger Süden.",
-      "area.lead": "Ich arbeite vor allem in diesen Stadtteilen. Kurze Wege, bekannte Nachbarschaft – und ein Ansprechpartner, der wirklich kommt.",
-      "area.d1": "Wilhelmsburg",
-      "area.d2": "Veddel",
-      "area.d3": "Harburg",
-      "area.d4": "Hamm",
-      "area.d5": "Rothenburgsort",
-      "area.extraTitle": "Restliches Hamburg? Ja.",
-      "area.extraText": "Auch außerhalb des Kerngebiets komme ich gerne – mit 20 € Anfahrtszuschlag.",
-      "area.caption": "Schematische Darstellung – keine echte Karte.",
-      "area.mapLabel": "Schematische Karte des Einsatzgebiets im Hamburger Süden",
-      "area.mapTitle": "Schematische Karte des Einsatzgebiets im Hamburger Süden",
-      "area.mapDesc": "Wilhelmsburg, Veddel, Harburg, Hamm und Rothenburgsort liegen im Kerngebiet. Der Rest von Hamburg ist mit 20 Euro Anfahrtszuschlag möglich.",
-      "area.mapBadge": "Kerngebiet",
-      "area.mapBadgeSub": "ohne Anfahrtszuschlag",
-      "area.mapExtraTitle": "Restliches Hamburg",
-      "area.mapExtraSub": "+20 € Anfahrt",
-      "area.mapCaption": "Kerngebiet: Wilhelmsburg, Veddel, Harburg, Hamm, Rothenburgsort. Alles andere in Hamburg: +20 € Anfahrtszuschlag.",
-      "prices.eyebrow": "Preise ab",
-      "prices.title": "Klare Richtwerte, keine Überraschungen.",
-      "prices.lead": "Was Sie vorab wissen sollten: Die genannten Preise sind „ab“-Preise. Den genauen Preis nenne ich nach der Besichtigung – vorher, nicht nachher.",
-      "price.p1": "Anfahrt Hamburg-Süd",
-      "price.p1v": "ab 29 €",
-      "price.p2": "Arbeitsstunde",
-      "price.p2v": "ab 65 €",
-      "price.p3": "Rohrreinigung",
-      "price.p3v": "ab 89 €",
-      "price.p4": "Wasserhahn tauschen",
-      "price.p4v": "ab 79 €",
-      "price.p5": "WC-Spülkasten Reparatur",
-      "price.p5v": "ab 69 €",
-      "price.p6": "Notdienst-Zuschlag nachts/Wochenende",
-      "price.p6v": "+50 %",
-      "prices.note": "Genaue Preise nach Besichtigung. Der Notdienst-Zuschlag von 50 % gilt nachts sowie am Wochenende.",
-      "prices.emergencyTitle": "Im Notfall zählt jede Minute.",
-      "prices.emergencyText": "Wasser läuft aus, Rohrbruch oder Wasserschaden? Rufen Sie sofort an. Drehen Sie, wenn möglich, den Hauptwasserhahn zu.",
-      "prices.emergencyNote": "24/7 erreichbar · auch nachts und am Wochenende",
-      "reviews.eyebrow": "Bewertungen",
-      "reviews.title": "Das sagen Nachbarn.",
-      "reviews.lead": "Drei Beispielstimmen aus der Demo-Version. Echte Kundenbewertungen werden nach Freigabe ergänzt.",
-      "reviews.badge": "Beispiel",
-      "r1.quote": "„Am Telefon war alles schnell geklärt. Der Termin passte, die verstopfte Küchenleitung war schnell frei und der Preis war vorher klar.“",
-      "r1.name": "Sabine K.",
-      "r1.meta": "Wilhelmsburg",
-      "r2.quote": "„Nachts stand das Wasser im Bad. Ein Anruf, eine kurze Erklärung – und ich wusste sofort, was ich tun soll. Danke!“",
-      "r2.name": "Ahmet T.",
-      "r2.meta": "Veddel",
-      "r3.quote": "„WC-Spülkasten repariert, alles verständlich erklärt und die Baustelle sauber hinterlassen. Gerne wieder.“",
-      "r3.name": "Julia M.",
-      "r3.meta": "Harburg",
-      "faq.eyebrow": "FAQ",
-      "faq.title": "Häufige Fragen.",
-      "faq.lead": "Die wichtigsten Antworten vor dem Anruf. Etwas nicht dabei? Rufen Sie einfach an oder schreiben Sie per WhatsApp.",
-      "q1.q": "Was kostet eine Rohrreinigung?",
-      "q1.a": "Eine Rohrreinigung startet bei 89 €. Der genaue Preis hängt von der Leitung und dem Aufwand ab – ich nenne ihn nach der Besichtigung.",
-      "q2.q": "Kommen Sie auch nach Altona?",
-      "q2.a": "Ja. Altona liegt außerhalb des Kerngebiets, dort kommt ein Anfahrtszuschlag von 20 € dazu. Der genaue Preis wird nach der Besichtigung genannt.",
-      "q3.q": "Wasser läuft aus der Decke – was soll ich tun?",
-      "q3.a": "Rufen Sie sofort an: +49 40 000000. Drehen Sie, wenn möglich, den Hauptwasserhahn zu. Bei Wasser in der Nähe von Strom schalten Sie die Sicherung aus.",
-      "q4.q": "Arbeiten Sie samstags?",
-      "q4.a": "Samstags bin ich von 8 bis 13 Uhr da. Notfälle wie Rohrbruch oder Wasserschaden bearbeite ich 24/7 – nachts und am Wochenende mit 50 % Notdienst-Zuschlag.",
-      "q5.q": "Was kostet ein Notdienst nachts?",
-      "q5.a": "Nachts und am Wochenende gilt ein Notdienst-Zuschlag von 50 %. Der genaue Preis richtet sich nach der Arbeit und wird nach der Besichtigung genannt. Im Notfall: sofort anrufen unter +49 40 000000.",
-      "contact.eyebrow": "Kontakt",
-      "contact.title": "Erreichbar, wenn Sie mich brauchen.",
-      "contact.lead": "Am schnellsten geht es telefonisch. Für Fotos oder eine kurze Beschreibung nutzen Sie gerne WhatsApp oder E-Mail.",
-      "contact.phoneLabel": "Telefon",
-      "contact.phoneNote": "Mo–Fr 7–18 Uhr · Sa 8–13 Uhr",
-      "contact.waLabel": "WhatsApp",
-      "contact.waValue": "Nachricht schreiben",
-      "contact.waNote": "Kurze Nachricht genügt",
-      "contact.mailLabel": "E-Mail",
-      "contact.mailNote": "Für schriftliche Anfragen",
-      "contact.hoursTitle": "Öffnungszeiten",
-      "contact.hours1Label": "Montag–Freitag",
-      "contact.hours1Value": "7–18 Uhr",
-      "contact.hours2Label": "Samstag",
-      "contact.hours2Value": "8–13 Uhr",
-      "contact.hours3Label": "Notdienst",
-      "contact.hours3Value": "24/7",
-      "contact.hoursNote": "Notdienst bei Rohrbruch, Wasserschaden und verstopfter Toilette – auch nachts und am Wochenende.",
-      "footer.tagline": "Mehmet Yilmaz · Sanitär- und Heizungsinstallateur · Hamburg-Wilhelmsburg",
-      "footer.impressum": "Impressum",
-      "footer.datenschutz": "Datenschutz",
-      "footer.legalAria": "Rechtliches",
-      "footer.badge": "Demo-Projekt · fiktiver Betrieb",
-      "footer.rights": "© 2026 Yilmaz Sanitär & Heizung",
-      "callbar.text": "Jetzt anrufen",
-      "chat.legalText": "KI-Assistent · Antworten ohne Gewähr ·",
-      "chat.legalLink": "Datenschutz"
+      open: "Jetzt geöffnet · bis {h} Uhr", closed: "Notdienst erreichbar · 24/7",
+      from: "ab {v}", travel: "Anfahrt Hamburg-Süd", far: "Zuschlag übriges Hamburg", night: "Notdienst-Zuschlag 50 % auf die Leistung",
+      core: "Kerngebiet", outside: "Außerhalb · + 20 €",
+      chatLegal: "KI-Assistent · Antworten ohne Gewähr ·", chatLink: "Datenschutz"
     },
     en: {
-      "a11y.skip": "Skip to content",
-      "brand.aria": "Yilmaz Sanitär & Heizung – home",
-      "brand.sub": "Mehmet Yilmaz · Hamburg-Wilhelmsburg",
-      "nav.aria": "Main navigation",
-      "lang.aria": "Choose language",
-      "nav.services": "Services",
-      "nav.area": "Service area",
-      "nav.prices": "Prices",
-      "nav.reviews": "Reviews",
-      "nav.faq": "FAQ",
-      "nav.contact": "Contact",
-      "cta.call": "Call now",
-      "cta.whatsapp": "WhatsApp",
-      "hero.badge": "Sanitary & heating installer · 15 years of experience",
-      "hero.h1a": "Plumber in Wilhelmsburg.",
-      "hero.h1b": "Emergency service 24/7.",
-      "hero.lead": "Mehmet Yilmaz is your sanitary and heating installer for Wilhelmsburg, Veddel, Harburg, Hamm and Rothenburgsort. Drain cleaning, taps, WC cisterns – and emergency service around the clock.",
-      "hero.hours": "Mon–Fri 7 am–6 pm · Sat 8 am–1 pm · Emergency service 24/7",
-      "hero.stat1Label": "Experience",
-      "hero.stat1": "15 years",
-      "hero.stat2Label": "Service area",
-      "hero.stat2": "Southern Hamburg",
-      "hero.stat3Label": "Emergency service",
-      "hero.stat3": "24/7",
-      "hero.emergencyTitle": "Emergency? Water leaking?",
-      "hero.emergencyText": "Burst pipe, water damage or blocked toilet: call immediately. I am available 24/7 – including nights and weekends.",
-      "hero.emergencyCta": "Call 24/7 emergency service",
-      "hero.emergencyNote": "Night/weekend emergency surcharge: +50%",
-      "services.eyebrow": "Services",
-      "services.title": "Craftsmanship you can rely on.",
-      "services.lead": "From a dripping tap to a burst pipe: I take care of the sanitary and heating issues in your home – clean, transparent and without surprises.",
-      "svc1.title": "Drain cleaning",
-      "svc1.text": "Blocked drains in the kitchen, bathroom or shower? I clean the pipe and check whether there is more to it.",
-      "svc1.priceLabel": "Drain cleaning",
-      "svc1.price": "from €89",
-      "svc2.title": "Replacing taps",
-      "svc2.text": "Dripping or stiff tap? I replace it and check the connections for leaks.",
-      "svc2.priceLabel": "Replacing taps",
-      "svc2.price": "from €79",
-      "svc3.title": "WC cistern repair",
-      "svc3.text": "Not flushing properly or running constantly? I repair the cistern and readjust the flush volume.",
-      "svc3.priceLabel": "WC cistern repair",
-      "svc3.price": "from €69",
-      "svc4.title": "Emergency service 24/7",
-      "svc4.text": "Burst pipe, water damage or blocked toilet: I am available around the clock – including nights and weekends.",
-      "svc4.priceLabel": "Emergency surcharge",
-      "svc4.price": "+50%",
-      "svc5.title": "Sanitary installation",
-      "svc5.text": "New fittings, washbasins or bathroom parts? I install them properly and check the connections.",
-      "svc5.priceLabel": "Hourly rate",
-      "svc5.price": "from €65",
-      "svc6.title": "Heating & hot water",
-      "svc6.text": "Heating or hot water playing up? I take a look at the system and tell you what needs to be done.",
-      "svc6.priceLabel": "Hourly rate",
-      "svc6.price": "from €65",
-      "services.note": "All prices are starting prices. Exact prices after inspection.",
-      "area.eyebrow": "Service area",
-      "area.title": "At home in southern Hamburg.",
-      "area.lead": "I mainly work in these districts. Short distances, familiar neighbourhoods – and a contact person who actually turns up.",
-      "area.d1": "Wilhelmsburg",
-      "area.d2": "Veddel",
-      "area.d3": "Harburg",
-      "area.d4": "Hamm",
-      "area.d5": "Rothenburgsort",
-      "area.extraTitle": "Rest of Hamburg? Yes.",
-      "area.extraText": "I am also happy to come outside the core area – with a €20 travel surcharge.",
-      "area.caption": "Schematic illustration – not a real map.",
-      "area.mapLabel": "Schematic map of the service area in southern Hamburg",
-      "area.mapTitle": "Schematic map of the service area in southern Hamburg",
-      "area.mapDesc": "Wilhelmsburg, Veddel, Harburg, Hamm and Rothenburgsort are in the core area. The rest of Hamburg is available with a €20 travel surcharge.",
-      "area.mapBadge": "Core area",
-      "area.mapBadgeSub": "no travel surcharge",
-      "area.mapExtraTitle": "Rest of Hamburg",
-      "area.mapExtraSub": "+€20 travel",
-      "area.mapCaption": "Core area: Wilhelmsburg, Veddel, Harburg, Hamm, Rothenburgsort. Everywhere else in Hamburg: +€20 travel surcharge.",
-      "prices.eyebrow": "Prices from",
-      "prices.title": "Clear guide prices, no surprises.",
-      "prices.lead": "What you should know in advance: the prices stated are starting prices. I give you the exact price after the inspection – before the work, not after.",
-      "price.p1": "Travel Hamburg-South",
-      "price.p1v": "from €29",
-      "price.p2": "Hourly rate",
-      "price.p2v": "from €65",
-      "price.p3": "Drain cleaning",
-      "price.p3v": "from €89",
-      "price.p4": "Replacing taps",
-      "price.p4v": "from €79",
-      "price.p5": "WC cistern repair",
-      "price.p5v": "from €69",
-      "price.p6": "Emergency surcharge nights/weekends",
-      "price.p6v": "+50%",
-      "prices.note": "Exact prices after inspection. The 50% emergency surcharge applies at night and at weekends.",
-      "prices.emergencyTitle": "Every minute counts in an emergency.",
-      "prices.emergencyText": "Water leaking, burst pipe or water damage? Call immediately. If possible, turn off the main water valve.",
-      "prices.emergencyNote": "Available 24/7 · including nights and weekends",
-      "reviews.eyebrow": "Reviews",
-      "reviews.title": "What neighbours say.",
-      "reviews.lead": "Three sample reviews from the demo version. Real customer reviews will be added once approved.",
-      "reviews.badge": "Sample",
-      "r1.quote": "“Everything was sorted out quickly on the phone. The appointment worked, the blocked kitchen drain was cleared quickly and the price was clear beforehand.”",
-      "r1.name": "Sabine K.",
-      "r1.meta": "Wilhelmsburg",
-      "r2.quote": "“At night the water was standing in the bathroom. One call, a short explanation – and I immediately knew what to do. Thank you!”",
-      "r2.name": "Ahmet T.",
-      "r2.meta": "Veddel",
-      "r3.quote": "“WC cistern repaired, everything explained clearly and the workplace left clean. Any time again.”",
-      "r3.name": "Julia M.",
-      "r3.meta": "Harburg",
-      "faq.eyebrow": "FAQ",
-      "faq.title": "Frequently asked questions.",
-      "faq.lead": "The most important answers before you call. Anything missing? Just call or send a WhatsApp message.",
-      "q1.q": "How much does drain cleaning cost?",
-      "q1.a": "Drain cleaning starts at €89. The exact price depends on the pipe and the work involved – I will give it to you after the inspection.",
-      "q2.q": "Do you also come to Altona?",
-      "q2.a": "Yes. Altona is outside the core area, so a €20 travel surcharge applies. The exact price will be given after the inspection.",
-      "q3.q": "Water is coming through the ceiling – what should I do?",
-      "q3.a": "Call immediately: +49 40 000000. If possible, turn off the main water valve. If water is near electricity, switch off the fuse.",
-      "q4.q": "Do you work on Saturdays?",
-      "q4.a": "On Saturdays I am available from 8 am to 1 pm. Emergencies such as burst pipes or water damage are handled 24/7 – with a 50% emergency surcharge at night and at weekends.",
-      "q5.q": "How much is an emergency call at night?",
-      "q5.a": "A 50% emergency surcharge applies at night and at weekends. The exact price depends on the work and will be given after the inspection. In an emergency: call immediately on +49 40 000000.",
-      "contact.eyebrow": "Contact",
-      "contact.title": "There when you need me.",
-      "contact.lead": "The fastest way is by phone. For photos or a short description, feel free to use WhatsApp or email.",
-      "contact.phoneLabel": "Phone",
-      "contact.phoneNote": "Mon–Fri 7 am–6 pm · Sat 8 am–1 pm",
-      "contact.waLabel": "WhatsApp",
-      "contact.waValue": "Send a message",
-      "contact.waNote": "A short message is enough",
-      "contact.mailLabel": "Email",
-      "contact.mailNote": "For written enquiries",
-      "contact.hoursTitle": "Opening hours",
-      "contact.hours1Label": "Monday–Friday",
-      "contact.hours1Value": "7 am–6 pm",
-      "contact.hours2Label": "Saturday",
-      "contact.hours2Value": "8 am–1 pm",
-      "contact.hours3Label": "Emergency service",
-      "contact.hours3Value": "24/7",
-      "contact.hoursNote": "Emergency service for burst pipes, water damage and blocked toilets – including nights and weekends.",
-      "footer.tagline": "Mehmet Yilmaz · Sanitary and heating installer · Hamburg-Wilhelmsburg",
-      "footer.impressum": "Legal notice",
-      "footer.datenschutz": "Privacy policy",
-      "footer.legalAria": "Legal information",
-      "footer.badge": "Demo project · fictional business",
-      "footer.rights": "© 2026 Yilmaz Sanitär & Heizung",
-      "callbar.text": "Call now",
-      "chat.legalText": "AI assistant · Answers without guarantee ·",
-      "chat.legalLink": "Privacy policy"
+      open: "Open now · until {h}", closed: "Emergency line open · 24/7",
+      from: "from {v}", travel: "Call-out, south Hamburg", far: "Surcharge, rest of Hamburg", night: "Emergency surcharge, 50% of the job",
+      core: "Core area", outside: "Outside · + €20",
+      chatLegal: "AI assistant · Answers without guarantee ·", chatLink: "Privacy"
     }
   };
 
-  var chatState = {
-    loading: false,
-    loaded: false,
-    app: null,
-    module: null,
-    dirty: false
+  var SVC_NAME = {
+    de: { pipe: "Rohrreinigung", tap: "Wasserhahn tauschen", wc: "WC-Spülkasten-Reparatur" },
+    en: { pipe: "Drain cleaning", tap: "Tap replacement", wc: "Toilet cistern repair" }
   };
 
-  function currentLang() {
-    return document.documentElement.lang === "en" ? "en" : "de";
+  var ZONES = {
+    wilhelmsburg: { name: "Wilhelmsburg", core: true, de: "Elbinsel, zwischen Norderelbe und Süderelbe", en: "Elbe island, between Norderelbe and Süderelbe" },
+    veddel: { name: "Veddel", core: true, de: "Elbinsel, direkt an der Norderelbe", en: "Elbe island, right on the Norderelbe" },
+    harburg: { name: "Harburg", core: true, de: "Südlich der Süderelbe", en: "South of the Süderelbe" },
+    hamm: { name: "Hamm", core: true, de: "Nördlich der Norderelbe", en: "North of the Norderelbe" },
+    rothenburgsort: { name: "Rothenburgsort", core: true, de: "Nordufer der Norderelbe", en: "North bank of the Norderelbe" },
+    rest: { name: { de: "Übriges Hamburg", en: "Rest of Hamburg" }, core: false, de: "Alle anderen Stadtteile, z. B. Altona", en: "All other districts, e.g. Altona" }
+  };
+
+  var DE = {};
+  var docDE = { title: document.title, desc: "" };
+  var metaDesc = document.querySelector('meta[name="description"]');
+  if (metaDesc) docDE.desc = metaDesc.getAttribute("content");
+
+  function $(sel, root) { return (root || document).querySelector(sel); }
+  function $$(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+  function lang() { return document.documentElement.lang === "en" ? "en" : "de"; }
+
+  function money(v) {
+    var whole = Math.round(v) === v;
+    var n = v.toLocaleString(lang() === "en" ? "en-GB" : "de-DE", { minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: 2 });
+    return lang() === "en" ? "€" + n : n + " €";
   }
 
-  function applyI18n(root) {
-    var lang = currentLang();
-    var dict = I18N[lang] || I18N.de;
-    var scope = root || document;
-
-    scope.querySelectorAll("[data-i18n]").forEach(function (el) {
-      var value = dict[el.getAttribute("data-i18n")];
-      if (typeof value === "string") {
-        el.textContent = value;
-      }
+  function captureGerman() {
+    $$("[data-i18n]").forEach(function (el) {
+      var k = el.getAttribute("data-i18n");
+      if (!(k in DE)) DE[k] = el.innerHTML;
     });
-
-    scope.querySelectorAll("[data-i18n-attr]").forEach(function (el) {
+    $$("[data-i18n-attr]").forEach(function (el) {
       el.getAttribute("data-i18n-attr").split(";").forEach(function (pair) {
-        var parts = pair.split(":");
-        if (parts.length === 2) {
-          var value = dict[parts[1].trim()];
-          if (typeof value === "string") {
-            el.setAttribute(parts[0].trim(), value);
-          }
+        var p = pair.split(":");
+        if (p.length === 2 && !(p[1] in DE)) DE[p[1]] = el.getAttribute(p[0]);
+      });
+    });
+  }
+
+  function applyI18n() {
+    var dict = lang() === "en" ? EN : DE;
+    $$("[data-i18n]").forEach(function (el) {
+      var v = dict[el.getAttribute("data-i18n")];
+      if (typeof v === "string" && el.innerHTML !== v) el.innerHTML = v;
+    });
+    $$("[data-i18n-attr]").forEach(function (el) {
+      el.getAttribute("data-i18n-attr").split(";").forEach(function (pair) {
+        var p = pair.split(":");
+        var v = dict[p[1]];
+        if (p.length === 2 && typeof v === "string") el.setAttribute(p[0], v);
+      });
+    });
+    document.title = lang() === "en" ? EN["doc.title"] : docDE.title;
+    if (metaDesc) metaDesc.setAttribute("content", lang() === "en" ? EN["doc.desc"] : docDE.desc);
+  }
+
+  function setLanguage(next) {
+    document.documentElement.lang = next === "en" ? "en" : "de";
+    try { localStorage.setItem(STORAGE_KEY, lang()); } catch (e) {}
+    applyI18n();
+    $$(".lang-btn").forEach(function (b) {
+      var on = b.getAttribute("data-lang") === lang();
+      b.classList.toggle("is-on", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    renderStatus();
+    renderEstimate(false);
+    renderZone(activeZone, false);
+    if (chat.loaded && chat.module && !chat.dirty) startChat(chat.module);
+  }
+
+  /* ================= status pill ================= */
+
+  function renderStatus() {
+    var el = $("#status-text");
+    if (!el) return;
+    var s = openStatus(new Date());
+    var t = T[lang()];
+    var h = s.open ? (lang() === "en" ? (s.until === 13 ? "1 pm" : "6 pm") : String(s.until)) : "";
+    el.textContent = s.open ? t.open.replace("{h}", h) : t.closed;
+    $("#status").setAttribute("data-open", s.open ? "1" : "0");
+  }
+
+  /* ================= estimator ================= */
+
+  var form = $("#est");
+
+  function picked(name) {
+    var el = form ? form.querySelector('input[name="' + name + '"]:checked') : null;
+    return el ? el.value : null;
+  }
+
+  function renderEstimate(animate) {
+    if (!form) return;
+    var svc = picked("svc"), zone = picked("zone"), time = picked("time");
+    var e = estimate(svc, zone, time);
+    var t = T[lang()];
+    var rows = [[SVC_NAME[lang()][svc], t.from.replace("{v}", money(e.base)), false], [t.travel, money(e.travel), false]];
+    rows.push([t.far, e.far ? "+ " + money(e.far) : "–", !!e.far, !e.far]);
+    rows.push([t.night, e.night ? "+ " + money(e.night) : "–", !!e.night, !e.night]);
+
+    var out = $("#est-total");
+    out.textContent = t.from.replace("{v}", money(e.total));
+    if (animate) {
+      out.classList.remove("tick");
+      void out.offsetWidth;
+      out.classList.add("tick");
+    }
+    var dl = $("#est-lines");
+    dl.textContent = "";
+    rows.forEach(function (r) {
+      var d = document.createElement("div");
+      if (r[2]) d.className = "is-plus";
+      if (r[3]) d.className = "is-off";
+      var dt = document.createElement("dt"); dt.textContent = r[0];
+      var dd = document.createElement("dd"); dd.textContent = r[1];
+      d.appendChild(dt); d.appendChild(dd); dl.appendChild(d);
+    });
+  }
+
+  /* ================= zone map ================= */
+
+  var activeZone = "wilhelmsburg";
+
+  function renderZone(id, animate) {
+    var z = ZONES[id];
+    if (!z) return;
+    activeZone = id;
+    var t = T[lang()];
+    $$("#zone-list button").forEach(function (b) {
+      var on = b.getAttribute("data-zone") === id;
+      b.classList.toggle("is-on", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    $$("#map .zone").forEach(function (g) {
+      g.classList.toggle("is-on", g.getAttribute("data-zone") === id);
+    });
+    $("#zc-type").textContent = z.core ? t.core : t.outside;
+    $("#zc-name").textContent = typeof z.name === "string" ? z.name : z.name[lang()];
+    $("#zc-loc").textContent = z[lang()];
+    $("#zc-travel").textContent = z.core
+      ? money(TRAVEL)
+      : money(TRAVEL) + " + " + money(TRAVEL_REST) + " = " + money(TRAVEL + TRAVEL_REST);
+    if (animate) {
+      var card = $("#zone-card");
+      card.classList.remove("swap");
+      void card.offsetWidth;
+      card.classList.add("swap");
+    }
+  }
+
+  function initZones() {
+    $$("#zone-list button").forEach(function (b) {
+      var id = b.getAttribute("data-zone");
+      b.addEventListener("click", function () { renderZone(id, true); });
+      b.addEventListener("mouseenter", function () { if (id !== activeZone) renderZone(id, true); });
+    });
+    $$("#map .zone").forEach(function (g) {
+      var id = g.getAttribute("data-zone");
+      var go = function () { if (id !== activeZone) renderZone(id, true); };
+      g.addEventListener("click", go);
+      g.addEventListener("mouseenter", go);
+      g.addEventListener("focus", go);
+      g.addEventListener("keydown", function (ev) {
+        if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); go(); }
+      });
+    });
+  }
+
+  /* ================= FAQ ================= */
+
+  function initFaq() {
+    $$("#faq-list button").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var open = btn.getAttribute("aria-expanded") === "true";
+        $$("#faq-list button").forEach(function (other) {
+          other.setAttribute("aria-expanded", "false");
+          $("#" + other.getAttribute("aria-controls")).classList.remove("is-open");
+        });
+        if (!open) {
+          btn.setAttribute("aria-expanded", "true");
+          $("#" + btn.getAttribute("aria-controls")).classList.add("is-open");
         }
       });
     });
   }
 
-  function updateSwitcher() {
-    var lang = currentLang();
-    document.querySelectorAll(".lang-btn").forEach(function (btn) {
-      var active = btn.getAttribute("data-lang") === lang;
-      btn.classList.toggle("is-active", active);
-      btn.setAttribute("aria-pressed", active ? "true" : "false");
+  /* ================= motion ================= */
+
+  function initMotion() {
+    var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    var top = $("#top");
+    var onScroll = function () {
+      top.classList.toggle("is-scrolled", window.scrollY > 24);
+      /* fallback next to the observer: anything at or above the fold is shown */
+      if (document.documentElement.classList.contains("motion")) {
+        $$(".rv:not(.in)").forEach(function (el) {
+          if (el.getBoundingClientRect().top < window.innerHeight) el.classList.add("in");
+        });
+      }
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    onScroll();
+
+    if (reduce || !("IntersectionObserver" in window)) return;
+
+    document.documentElement.classList.add("motion");
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (en) {
+        if (en.isIntersecting) { en.target.classList.add("in"); io.unobserve(en.target); }
+      });
+    }, { rootMargin: "0px 0px -6% 0px", threshold: 0.01 });
+    $$(".rv").forEach(function (el) { io.observe(el); });
+    /* safety net: never leave content hidden */
+    window.addEventListener("load", function () {
+      setTimeout(function () {
+        $$(".rv:not(.in)").forEach(function (el) {
+          var r = el.getBoundingClientRect();
+          if (r.top < window.innerHeight) el.classList.add("in");
+        });
+      }, 1200);
     });
+
   }
 
-  function setLanguage(lang) {
-    var next = lang === "en" ? "en" : "de";
-    document.documentElement.lang = next;
-    try {
-      localStorage.setItem(STORAGE_KEY, next);
-    } catch (e) {}
+  /* ================= n8n chat: lazy load (same approach as v1) ================= */
 
-    applyI18n(document);
-    updateSwitcher();
-
-    if (chatState.loaded && chatState.module && !chatState.dirty) {
-      startChat(chatState.module);
-    }
-  }
-
-  /* ---------- n8n chat: lazy load ---------- */
+  var chat = { loading: false, loaded: false, app: null, module: null, dirty: false };
 
   function fixChatHeading() {
-    var heading = document.querySelector("#n8n-chat .chat-header h1");
-    if (!heading) return;
-
-    var title = document.createElement("p");
-    title.className = "chat-title";
-    title.setAttribute("role", "heading");
-    title.setAttribute("aria-level", "2");
-    title.textContent = heading.textContent;
-    heading.replaceWith(title);
+    var h = $("#n8n-chat .chat-header h1");
+    if (!h) return;
+    var p = document.createElement("p");
+    p.className = "chat-title";
+    p.setAttribute("role", "heading");
+    p.setAttribute("aria-level", "2");
+    p.textContent = h.textContent;
+    h.replaceWith(p);
   }
 
   function injectChatLegal() {
-    var footer = document.querySelector("#n8n-chat .chat-footer");
-    if (!footer || footer.querySelector(".chat-legal")) return;
-
-    var legal = document.createElement("div");
-    legal.className = "chat-legal";
-    legal.innerHTML = '<span data-i18n="chat.legalText"></span> <a href="datenschutz.html" data-i18n="chat.legalLink"></a>';
-    footer.appendChild(legal);
-    applyI18n(legal);
+    var footer = $("#n8n-chat .chat-footer");
+    if (!footer) return;
+    var legal = footer.querySelector(".chat-legal");
+    var t = T[lang()];
+    if (!legal) {
+      legal = document.createElement("div");
+      legal.className = "chat-legal";
+      legal.appendChild(document.createElement("span"));
+      legal.appendChild(document.createTextNode(" "));
+      var a = document.createElement("a");
+      a.href = "datenschutz.html";
+      legal.appendChild(a);
+      footer.appendChild(legal);
+    }
+    var span = legal.querySelector("span"), link = legal.querySelector("a");
+    if (span.textContent !== t.chatLegal) span.textContent = t.chatLegal;
+    if (link.textContent !== t.chatLink) link.textContent = t.chatLink;
   }
 
   function startChat(mod) {
-    var target = document.getElementById("n8n-chat");
+    var target = $("#n8n-chat");
     if (!target || typeof mod.createChat !== "function" || typeof window.buildChatOptions !== "function") return;
-
-    if (chatState.app && typeof chatState.app.unmount === "function") {
-      try {
-        chatState.app.unmount();
-      } catch (e) {}
+    if (chat.app && typeof chat.app.unmount === "function") {
+      try { chat.app.unmount(); } catch (e) {}
     }
     target.innerHTML = "";
-
-    chatState.module = mod;
-    chatState.app = mod.createChat(window.buildChatOptions(currentLang()));
-    chatState.loaded = true;
-    chatState.loading = false;
+    chat.module = mod;
+    chat.app = mod.createChat(window.buildChatOptions(lang()));
+    chat.loaded = true;
+    chat.loading = false;
     fixChatHeading();
     injectChatLegal();
   }
 
   function ensureChat() {
-    if (chatState.loading || chatState.loaded) return;
+    if (chat.loading || chat.loaded) return;
     if (typeof window.buildChatOptions !== "function") return;
-    chatState.loading = true;
-
+    chat.loading = true;
     var link = document.createElement("link");
     link.rel = "stylesheet";
     link.href = "vendor/n8n-chat/style.css";
     link.onload = function () {
       import("./vendor/n8n-chat/chat.bundle.es.js")
-        .then(function (mod) {
-          startChat(mod);
-        })
-        .catch(function () {
-          chatState.loading = false;
-        });
+        .then(startChat)
+        .catch(function () { chat.loading = false; });
     };
-    link.onerror = function () {
-      chatState.loading = false;
-    };
+    link.onerror = function () { chat.loading = false; };
     document.head.appendChild(link);
   }
 
-  function observeChat() {
-    var target = document.getElementById("n8n-chat");
-    if (!target || typeof MutationObserver === "undefined") return;
-
-    new MutationObserver(function () {
-      fixChatHeading();
-      injectChatLegal();
-    }).observe(target, { childList: true, subtree: true });
-  }
-
-  function scheduleChat() {
-    var run = function () {
-      if ("requestIdleCallback" in window) {
-        window.requestIdleCallback(ensureChat, { timeout: 2000 });
-      } else {
-        ensureChat();
-      }
-    };
-
-    if (document.readyState === "complete") {
-      setTimeout(run, 4000);
-    } else {
-      window.addEventListener("load", function () {
-        setTimeout(run, 4000);
-      }, { once: true });
-    }
-  }
-
-  function init() {
-    var stored = "de";
-    try {
-      stored = localStorage.getItem(STORAGE_KEY) === "en" ? "en" : "de";
-    } catch (e) {}
-    setLanguage(stored);
-
-    document.querySelectorAll(".lang-btn").forEach(function (btn) {
-      btn.addEventListener("click", function () {
-        setLanguage(btn.getAttribute("data-lang"));
-      });
-    });
-
-    ["scroll", "click", "touchstart", "keydown"].forEach(function (evt) {
+  function initChat() {
+    var target = $("#n8n-chat");
+    if (!target) return;
+    ["scroll", "click", "touchstart", "keydown", "pointermove"].forEach(function (evt) {
       window.addEventListener(evt, ensureChat, { once: true, passive: true });
     });
-
-    document.addEventListener("input", function (event) {
-      if (event.target && event.target.closest && event.target.closest("#n8n-chat")) {
-        chatState.dirty = true;
-      }
+    document.addEventListener("input", function (ev) {
+      if (ev.target && ev.target.closest && ev.target.closest("#n8n-chat")) chat.dirty = true;
     }, true);
+    if (typeof MutationObserver !== "undefined") {
+      new MutationObserver(function () { fixChatHeading(); injectChatLegal(); })
+        .observe(target, { childList: true, subtree: true });
+    }
+    var later = function () {
+      setTimeout(function () {
+        if ("requestIdleCallback" in window) window.requestIdleCallback(ensureChat, { timeout: 2000 });
+        else ensureChat();
+      }, 4000);
+    };
+    if (document.readyState === "complete") later();
+    else window.addEventListener("load", later, { once: true });
+  }
 
-    observeChat();
-    scheduleChat();
+  /* ================= init ================= */
+
+  function init() {
+    captureGerman();
+
+    if (form) {
+      form.addEventListener("change", function () { renderEstimate(true); });
+      $$("[data-pick]").forEach(function (b) {
+        b.addEventListener("click", function () {
+          var input = form.querySelector('input[name="svc"][value="' + b.getAttribute("data-pick") + '"]');
+          if (input) { input.checked = true; renderEstimate(true); }
+          form.scrollIntoView({ behavior: "smooth", block: "center" });
+        });
+      });
+    }
+    if ($("#map")) initZones();
+    initFaq();
+
+    $$(".lang-btn").forEach(function (b) {
+      b.addEventListener("click", function () { setLanguage(b.getAttribute("data-lang")); });
+    });
+
+    var stored = "de";
+    try { stored = localStorage.getItem(STORAGE_KEY) === "en" ? "en" : "de"; } catch (e) {}
+    if (document.body.classList.contains("legal")) {
+      initMotion();
+      return;
+    }
+    setLanguage(stored);
+    setInterval(renderStatus, 30000);
+
+    initMotion();
+    initChat();
   }
 
   init();
